@@ -2,18 +2,30 @@ import { connectDB, sql } from '../config/db.js';
 
 const User = {
   async findAll() {
-    const pool = await connectDB();
-    const result = await pool.request().query(`
-      SELECT UserID, Username, Email, Role, IsActive, CreatedAt FROM Users
-    `);
-    return result.recordset;
+    try {
+      const pool = await connectDB();
+      const result = await pool.request().query(`
+        SELECT u.UserID, u.Username, u.Email, u.RoleID, r.RoleName, u.IsActive, u.CreatedAt 
+        FROM Users u
+        LEFT JOIN Roles r ON r.RoleID = u.RoleID
+      `);
+      return result.recordset;
+    } catch (err) {
+      console.error('User.findAll error:', err);
+      return [];
+    }
   },
 
   async findById(id) {
     const pool = await connectDB();
     const result = await pool.request()
       .input('UserID', sql.Int, id)
-      .query(`SELECT UserID, Username, Email, Role, IsActive, CreatedAt FROM Users WHERE UserID = @UserID`);
+      .query(`
+        SELECT u.UserID, u.Username, u.Email, u.RoleID, r.RoleName, u.IsActive, u.CreatedAt 
+        FROM Users u
+        LEFT JOIN Roles r ON r.RoleID = u.RoleID
+        WHERE u.UserID = @UserID
+      `);
     return result.recordset[0];
   },
 
@@ -21,7 +33,12 @@ const User = {
     const pool = await connectDB();
     const result = await pool.request()
       .input('Username', sql.VarChar, username)
-      .query(`SELECT * FROM Users WHERE Username = @Username`);
+      .query(`
+        SELECT u.*, r.RoleName 
+        FROM Users u
+        LEFT JOIN Roles r ON r.RoleID = u.RoleID
+        WHERE u.Username = @Username
+      `);
     return result.recordset[0];
   },
 
@@ -29,40 +46,45 @@ const User = {
     const pool = await connectDB();
     const result = await pool.request()
       .input('Email', sql.VarChar, email)
-      .query(`SELECT * FROM Users WHERE Email = @Email`);
+      .query(`
+        SELECT u.*, r.RoleName 
+        FROM Users u
+        LEFT JOIN Roles r ON r.RoleID = u.RoleID
+        WHERE u.Email = @Email
+      `);
     return result.recordset[0];
   },
 
-  async create({ username, email, passwordHash, role = 'Staff' }) {
+  async create({ username, email, passwordHash, roleId }) {
     const pool = await connectDB();
     const result = await pool.request()
       .input('Username', sql.VarChar, username)
       .input('Email', sql.VarChar, email)
       .input('PasswordHash', sql.VarChar, passwordHash)
-      .input('Role', sql.VarChar, role)
+      .input('RoleID', sql.Int, roleId)
       .query(`
-        INSERT INTO Users (Username, Email, PasswordHash, Role)
-        OUTPUT INSERTED.UserID, INSERTED.Username, INSERTED.Email, INSERTED.Role, INSERTED.CreatedAt
-        VALUES (@Username, @Email, @PasswordHash, @Role)
+        INSERT INTO Users (Username, Email, PasswordHash, RoleID)
+        OUTPUT INSERTED.UserID, INSERTED.Username, INSERTED.Email, INSERTED.RoleID, INSERTED.CreatedAt
+        VALUES (@Username, @Email, @PasswordHash, @RoleID)
       `);
     return result.recordset[0];
   },
 
-  async update(id, { username, email, role, isActive }) {
+  async update(id, { username, email, roleId, isActive }) {
     const pool = await connectDB();
     const result = await pool.request()
       .input('UserID', sql.Int, id)
       .input('Username', sql.VarChar, username)
       .input('Email', sql.VarChar, email)
-      .input('Role', sql.VarChar, role)
+      .input('RoleID', sql.Int, roleId)
       .input('IsActive', sql.Bit, isActive)
       .query(`
         UPDATE Users SET
           Username = COALESCE(@Username, Username),
           Email = COALESCE(@Email, Email),
-          Role = COALESCE(@Role, Role),
+          RoleID = COALESCE(@RoleID, RoleID),
           IsActive = COALESCE(@IsActive, IsActive)
-        OUTPUT INSERTED.UserID, INSERTED.Username, INSERTED.Email, INSERTED.Role, INSERTED.IsActive
+        OUTPUT INSERTED.UserID, INSERTED.Username, INSERTED.Email, INSERTED.RoleID, INSERTED.IsActive
         WHERE UserID = @UserID
       `);
     return result.recordset[0];
@@ -70,6 +92,14 @@ const User = {
 
   async delete(id) {
     const pool = await connectDB();
+    const staffCheck = await pool.request()
+      .input('UserID', sql.Int, id)
+      .query(`SELECT StaffID FROM Staff WHERE UserID = @UserID`);
+    
+    if (staffCheck.recordset.length > 0) {
+      throw new Error('Cannot delete user that is linked to Staff. Remove Staff link first.');
+    }
+    
     await pool.request()
       .input('UserID', sql.Int, id)
       .query(`DELETE FROM Users WHERE UserID = @UserID`);
@@ -80,6 +110,14 @@ const User = {
     await pool.request()
       .input('UserID', sql.Int, userId)
       .query(`UPDATE Users SET LastLogin = GETDATE() WHERE UserID = @UserID`);
+  },
+
+  async getRoleId(roleName) {
+    const pool = await connectDB();
+    const result = await pool.request()
+      .input('RoleName', sql.VarChar, roleName)
+      .query(`SELECT RoleID FROM Roles WHERE RoleName = @RoleName`);
+    return result.recordset[0]?.RoleID;
   }
 };
 

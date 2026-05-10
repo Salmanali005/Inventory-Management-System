@@ -12,11 +12,19 @@ export const productService = createService('products');
 export const categoryService = createService('categories');
 export const supplierService = createService('suppliers');
 export const customerService = createService('customers');
-export const userService = createService('users');
+export const userService = {
+  getAll: (params) => api.get('/users', { params }).then(res => res.data),
+  getById: (id) => api.get(`/users/${id}`).then(res => res.data),
+  create: (data) => api.post('/users', data).then(res => res.data),
+  update: (id, data) => api.put(`/users/${id}`, data).then(res => res.data),
+  delete: (id) => api.delete(`/users/${id}`).then(res => res.data),
+  changePassword: (data) => api.put('/users/me/password', data).then(res => res.data),
+  changePasswordForUser: (id, data) => api.put(`/users/${id}/password`, data).then(res => res.data),
+};
 export const warehouseService = createService('warehouses');
 export const inventoryService = {
   getAll: () => api.get('/inventory').then(res => res.data),
-  getLowStock: () => api.get('/inventory/low-stock').then(res => res.data),
+  getLowStock: () => api.get('/inventory/lowstock').then(res => res.data),
   adjust: (data) => api.post('/inventory/adjust', data).then(res => res.data),
 };
 export const orderService = {
@@ -26,14 +34,20 @@ export const orderService = {
   updateStatus: (id, status) => api.patch(`/orders/${id}/status`, { status }).then(res => res.data),
 };
 export const paymentService = {
-  getByOrder: (orderId) => api.get(`/payments/order/${orderId}`).then(res => res.data),
+  getAll: () => api.get('/payments').then(res => res.data),
+  getByOrder: (orderId) => api.get(`/orders/${orderId}/payments`).then(res => res.data),
   create: (data) => api.post('/payments', data).then(res => res.data),
+  updateStatus: (id, status) => api.put(`/payments/${id}/status`, { status }).then(res => res.data),
 };
 export const returnService = {
   getAll: () => api.get('/returns').then(res => res.data),
-  create: (data) => api.post('/returns', data).then(res => res.data),
+  create: (data) => api.post('/returns', {
+    orderId: data.orderId,
+    productId: data.productId,
+    quantity: data.quantity,
+    reason: data.reason
+  }).then(res => res.data),
 };
-
 export const authService = {
   register: (data) => api.post('/auth/register', data).then(res => res.data),
   login: async (credentials) => { 

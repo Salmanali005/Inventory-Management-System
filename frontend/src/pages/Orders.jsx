@@ -27,20 +27,14 @@ export default function Orders() {
   const fetchOrders = async () => {
     try {
       const response = await orderService.getAll();
-      console.log('Orders API response:', response);
-      
       let ordersArray = [];
       if (response && typeof response === 'object') {
         if (Array.isArray(response)) {
           ordersArray = response;
         } else if (response.data && Array.isArray(response.data)) {
           ordersArray = response.data;
-        } else if (response.recordset && Array.isArray(response.recordset)) {
-          ordersArray = response.recordset;
         }
       }
-      
-      console.log('Orders loaded:', ordersArray);
       setOrders(ordersArray);
     } catch (error) {
       console.error('Failed to fetch orders:', error);
@@ -77,9 +71,10 @@ export default function Orders() {
       'Shipped': 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300',
       'Delivered': 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300',
       'Cancelled': 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300',
-      'Returned': 'bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300'
+      'Returned': 'bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300',
+      'Completed': 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300'
     };
-    return colors[status] || 'bg-gray-100 text-gray-700';
+    return colors[status] || 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300';
   };
 
   const updateStatus = async (orderId, newStatus) => {
@@ -100,8 +95,6 @@ export default function Orders() {
   const viewOrder = async (order) => {
     try {
       const fullOrder = await orderService.getById(order.OrderID);
-      console.log('Full order details:', fullOrder);
-      console.log('Order items:', fullOrder.items);
       setSelectedOrder(fullOrder);
     } catch (error) {
       console.error('Failed to fetch order details:', error);
@@ -188,7 +181,7 @@ export default function Orders() {
       <Card>
         <CardHeader>
           <div className="flex justify-between items-center">
-            <CardTitle>All Orders</CardTitle>
+            <CardTitle className="text-gray-900 dark:text-white">All Orders</CardTitle>
             <div className="relative w-64">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
               <Input 
@@ -202,51 +195,48 @@ export default function Orders() {
         </CardHeader>
         <CardContent>
           {loading ? (
-            <div className="text-center py-8">Loading...</div>
+            <div className="text-center py-8 text-gray-500 dark:text-gray-400">Loading...</div>
           ) : filteredOrders.length === 0 ? (
-            <div className="text-center py-8 text-gray-500">No orders found</div>
+            <div className="text-center py-8 text-gray-500 dark:text-gray-400">No orders found</div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="bg-gray-50 dark:bg-gray-900">
+                <thead className="bg-gray-50 dark:bg-gray-800">
                   <tr>
-                    <th className="px-4 py-3 text-left">Order ID</th>
-                    <th className="px-4 py-3 text-left">Customer</th>
-                    <th className="px-4 py-3 text-left">Date</th>
-                    <th className="px-4 py-3 text-left">Status</th>
-                    <th className="px-4 py-3 text-right">Total</th>
-                    <th className="px-4 py-3 text-center">Actions</th>
+                    <th className="px-4 py-3 text-left text-gray-600 dark:text-gray-400">Order ID</th>
+                    <th className="px-4 py-3 text-left text-gray-600 dark:text-gray-400">Customer</th>
+                    <th className="px-4 py-3 text-left text-gray-600 dark:text-gray-400">Date</th>
+                    <th className="px-4 py-3 text-left text-gray-600 dark:text-gray-400">Status</th>
+                    <th className="px-4 py-3 text-right text-gray-600 dark:text-gray-400">Total</th>
+                    <th className="px-4 py-3 text-center text-gray-600 dark:text-gray-400">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredOrders.map((order) => (
-                    <tr key={order.OrderID} className="border-t border-gray-200 dark:border-gray-800">
-                      <td className="px-4 py-3 font-mono">#{order.OrderID}</td>
-                      <td className="px-4 py-3">{order.CustomerName || 'Guest'}</td>
-                      <td className="px-4 py-3">{new Date(order.OrderDate).toLocaleDateString()}</td>
+                    <tr key={order.OrderID} className="border-t border-gray-200 dark:border-gray-700">
+                      <td className="px-4 py-3 font-mono text-gray-900 dark:text-white">#{order.OrderID}</td>
+                      <td className="px-4 py-3 text-gray-700 dark:text-gray-300">{order.CustomerName || 'Guest'}</td>
+                      <td className="px-4 py-3 text-gray-600 dark:text-gray-400">{new Date(order.OrderDate).toLocaleDateString()}</td>
                       <td className="px-4 py-3">
                         <select
                           value={order.Status}
                           onChange={(e) => updateStatus(order.OrderID, e.target.value)}
-                          className={`px-2 py-1 rounded-full text-xs font-medium border-0 dark:bg-gray-800 dark:text-gray-100 ${getStatusColor(order.Status)}`}
+                          className={`px-2 py-1 rounded-full text-xs font-medium border-0 ${getStatusColor(order.Status)}`}
                         >
-                          <option value="Pending" className="dark:bg-gray-800">Pending</option>
-                          <option value="Confirmed" className="dark:bg-gray-800">Confirmed</option>
-                          <option value="Shipped" className="dark:bg-gray-800">Shipped</option>
-                          <option value="Delivered" className="dark:bg-gray-800">Delivered</option>
-                          <option value="Cancelled" className="dark:bg-gray-800">Cancelled</option>
-                          <option value="Returned" className="dark:bg-gray-800">Returned</option>
+                          <option value="Pending">Pending</option>
+                          <option value="Confirmed">Confirmed</option>
+                          <option value="Shipped">Shipped</option>
+                          <option value="Delivered">Delivered</option>
+                          <option value="Cancelled">Cancelled</option>
+                          <option value="Returned">Returned</option>
+                          <option value="Completed">Completed</option>
                         </select>
                       </td>
-                      <td className="px-4 py-3 text-right font-medium">
+                      <td className="px-4 py-3 text-right font-medium text-gray-900 dark:text-white">
                         ${(order.TotalAmount || 0).toFixed(2)}
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <Button 
-                          variant="ghost" 
-                          size="sm"
-                          onClick={() => viewOrder(order)}
-                        >
+                        <Button variant="ghost" size="sm" onClick={() => viewOrder(order)}>
                           <Eye className="h-4 w-4 mr-1" /> View
                         </Button>
                       </td>
@@ -259,11 +249,12 @@ export default function Orders() {
         </CardContent>
       </Card>
 
+      {/* View Order Modal - same as before */}
       {selectedOrder && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-white dark:bg-gray-900 rounded-lg p-6 w-full max-w-2xl max-h-[80vh] overflow-y-auto">
             <div className="flex justify-between items-center mb-4">
-              <h2 className="text-xl font-bold">Order #{selectedOrder.OrderID}</h2>
+              <h2 className="text-xl font-bold text-gray-900 dark:text-white">Order #{selectedOrder.OrderID}</h2>
               <Button variant="ghost" size="sm" onClick={() => setSelectedOrder(null)}>✕</Button>
             </div>
             
@@ -271,11 +262,11 @@ export default function Orders() {
               <div className="grid grid-cols-2 gap-4 p-4 bg-gray-50 dark:bg-gray-800 rounded-lg">
                 <div>
                   <p className="text-sm text-gray-500">Customer</p>
-                  <p className="font-medium">{selectedOrder.CustomerName || 'Guest'}</p>
+                  <p className="font-medium text-gray-900 dark:text-white">{selectedOrder.CustomerName || 'Guest'}</p>
                 </div>
                 <div>
                   <p className="text-sm text-gray-500">Order Date</p>
-                  <p className="font-medium">{new Date(selectedOrder.OrderDate).toLocaleString()}</p>
+                  <p className="font-medium text-gray-900 dark:text-white">{new Date(selectedOrder.OrderDate).toLocaleString()}</p>
                 </div>
                 <div>
                   <p className="text-sm text-gray-500">Status</p>
@@ -285,28 +276,28 @@ export default function Orders() {
                 </div>
                 <div>
                   <p className="text-sm text-gray-500">Total Amount</p>
-                  <p className="font-medium text-lg">${(selectedOrder.TotalAmount || 0).toFixed(2)}</p>
+                  <p className="font-medium text-lg text-gray-900 dark:text-white">${(selectedOrder.TotalAmount || 0).toFixed(2)}</p>
                 </div>
               </div>
 
               <div>
-                <h3 className="font-semibold mb-3">Order Items</h3>
+                <h3 className="font-semibold text-gray-900 dark:text-white mb-3">Order Items</h3>
                 <table className="w-full text-sm">
                   <thead className="bg-gray-50 dark:bg-gray-800">
                     <tr>
-                      <th className="px-3 py-2 text-left">Product</th>
-                      <th className="px-3 py-2 text-right">Quantity</th>
-                      <th className="px-3 py-2 text-right">Unit Price</th>
-                      <th className="px-3 py-2 text-right">Subtotal</th>
+                      <th className="px-3 py-2 text-left text-gray-600 dark:text-gray-400">Product</th>
+                      <th className="px-3 py-2 text-right text-gray-600 dark:text-gray-400">Quantity</th>
+                      <th className="px-3 py-2 text-right text-gray-600 dark:text-gray-400">Unit Price</th>
+                      <th className="px-3 py-2 text-right text-gray-600 dark:text-gray-400">Subtotal</th>
                     </tr>
                   </thead>
                   <tbody>
                     {selectedOrder.items?.map((item, idx) => (
-                      <tr key={idx} className="border-t">
-                        <td className="px-3 py-2">{item.ProductName}</td>
-                        <td className="px-3 py-2 text-right">{item.Quantity}</td>
-                        <td className="px-3 py-2 text-right">${item.UnitPrice?.toFixed(2)}</td>
-                        <td className="px-3 py-2 text-right">${(item.Quantity * item.UnitPrice).toFixed(2)}</td>
+                      <tr key={idx} className="border-t border-gray-200 dark:border-gray-700">
+                        <td className="px-3 py-2 text-gray-700 dark:text-gray-300">{item.ProductName}</td>
+                        <td className="px-3 py-2 text-right text-gray-900 dark:text-white">{item.Quantity}</td>
+                        <td className="px-3 py-2 text-right text-gray-700 dark:text-gray-300">${item.UnitPrice?.toFixed(2)}</td>
+                        <td className="px-3 py-2 text-right text-gray-900 dark:text-white">${(item.Quantity * item.UnitPrice).toFixed(2)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -317,47 +308,44 @@ export default function Orders() {
         </div>
       )}
 
+      {/* Create Order Modal - same as before */}
       {showCreateModal && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-white dark:bg-gray-900 rounded-lg p-6 w-full max-w-2xl max-h-[80vh] overflow-y-auto">
             <div className="flex justify-between items-center mb-4">
-              <h2 className="text-xl font-bold">Create New Order</h2>
+              <h2 className="text-xl font-bold text-gray-900 dark:text-white">Create New Order</h2>
               <Button variant="ghost" size="sm" onClick={() => setShowCreateModal(false)}>✕</Button>
             </div>
             
             <form onSubmit={handleCreateOrder} className="space-y-4">
               <div>
-                <label className="text-sm font-medium mb-1 block">Customer</label>
+                <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Customer</label>
                 <select
-                  className="w-full h-9 rounded-md border border-input bg-transparent px-2.5 py-1 text-sm dark:bg-gray-800 dark:text-gray-100 dark:border-gray-700"
+                  className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm dark:bg-gray-800"
                   value={formData.customerId}
                   onChange={(e) => setFormData({ ...formData, customerId: e.target.value })}
                   required
                 >
-                  <option value="" className="dark:bg-gray-800">Select Customer</option>
+                  <option value="">Select Customer</option>
                   {customers.map(c => (
-                    <option key={c.CustomerID} value={c.CustomerID} className="dark:bg-gray-800">
-                      {c.CustomerName}
-                    </option>
+                    <option key={c.CustomerID} value={c.CustomerID}>{c.CustomerName}</option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="text-sm font-medium mb-1 block">Order Items</label>
+                <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Order Items</label>
                 {formData.items.map((item, index) => (
                   <div key={index} className="flex gap-2 mb-2">
                     <select
-                      className="flex-1 h-9 rounded-md border border-input bg-transparent px-2.5 py-1 text-sm dark:bg-gray-800 dark:text-gray-100 dark:border-gray-700"
+                      className="flex-1 rounded-md border border-input bg-transparent px-3 py-2 text-sm dark:bg-gray-800"
                       value={item.productId}
                       onChange={(e) => updateOrderItem(index, 'productId', e.target.value)}
                       required
                     >
-                      <option value="" className="dark:bg-gray-800">Select Product</option>
+                      <option value="">Select Product</option>
                       {products.map(p => (
-                        <option key={p.ProductID} value={p.ProductID} className="dark:bg-gray-800">
-                          {p.ProductName} - ${p.SellingPrice}
-                        </option>
+                        <option key={p.ProductID} value={p.ProductID}>{p.ProductName} - ${p.SellingPrice}</option>
                       ))}
                     </select>
                     <Input
@@ -384,7 +372,7 @@ export default function Orders() {
               </div>
 
               <div className="pt-4 border-t">
-                <p className="text-right font-bold text-lg">Total: ${calculateTotal().toFixed(2)}</p>
+                <p className="text-right font-bold text-lg text-gray-900 dark:text-white">Total: ${calculateTotal().toFixed(2)}</p>
               </div>
 
               <div className="flex gap-2 pt-4">

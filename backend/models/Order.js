@@ -5,14 +5,34 @@ const Order = {
     const pool = await connectDB();
     const req = pool.request();
     let where = 'WHERE 1=1';
-    if (status)     { req.input('Status',     sql.VarChar, status);     where += ' AND o.Status = @Status'; }
-    if (customerId) { req.input('CustomerID', sql.Int,     customerId); where += ' AND o.CustomerID = @CustomerID'; }
+    
+    if (status) { 
+      req.input('StatusName', sql.VarChar, status);
+      where += ' AND os.StatusName = @StatusName';
+    }
+    if (customerId) { 
+      req.input('CustomerID', sql.Int, customerId);
+      where += ' AND o.CustomerID = @CustomerID';
+    }
 
     const result = await req.query(`
-      SELECT o.*, c.CustomerName, s.StaffName
+      SELECT 
+        o.OrderID, 
+        o.CustomerID, 
+        o.StaffID, 
+        o.OrderDate, 
+        o.OrderStatusID,
+        o.DiscountAmount, 
+        o.TaxRate,
+        c.CustomerName, 
+        s.StaffName, 
+        os.StatusName AS Status,
+        ISNULL(v.TotalAmount, 0) AS TotalAmount
       FROM Orders o
       LEFT JOIN Customers c ON c.CustomerID = o.CustomerID
-      LEFT JOIN Staff     s ON s.StaffID    = o.StaffID
+      LEFT JOIN Staff s ON s.StaffID = o.StaffID
+      LEFT JOIN OrderStatuses os ON os.StatusID = o.OrderStatusID
+      LEFT JOIN vw_OrderTotals v ON v.OrderID = o.OrderID
       ${where}
       ORDER BY o.OrderDate DESC
     `);
@@ -24,10 +44,17 @@ const Order = {
     const orderResult = await pool.request()
       .input('OrderID', sql.Int, id)
       .query(`
-        SELECT o.*, c.CustomerName, s.StaffName
+        SELECT 
+          o.*, 
+          c.CustomerName, 
+          s.StaffName, 
+          os.StatusName AS Status,
+          ISNULL(v.TotalAmount, 0) AS TotalAmount
         FROM Orders o
         LEFT JOIN Customers c ON c.CustomerID = o.CustomerID
-        LEFT JOIN Staff     s ON s.StaffID    = o.StaffID
+        LEFT JOIN Staff s ON s.StaffID = o.StaffID
+        LEFT JOIN OrderStatuses os ON os.StatusID = o.OrderStatusID
+        LEFT JOIN vw_OrderTotals v ON v.OrderID = o.OrderID
         WHERE o.OrderID = @OrderID
       `);
 
@@ -51,58 +78,54 @@ const Order = {
     await transaction.begin();
 
     try {
-      // Calculate total
-      let subtotal = items.reduce((sum, i) => sum + i.quantity * i.unitPrice, 0);
-      const totalAmount = (subtotal - discountAmount) * (1 + taxRate);
-
-      // Insert order
       const orderResult = await transaction.request()
-        .input('CustomerID',      sql.Int,          customerId)
-        .input('StaffID',         sql.Int,          staffId)
-        .input('DiscountAmount',  sql.Decimal(10,2), discountAmount)
-        .input('TaxRate',         sql.Decimal(5,4),  taxRate)
-        .input('TotalAmount',     sql.Decimal(10,2), totalAmount)
-        .input('CreatedByUserID', sql.Int,          createdByUserId)
+        .input('CustomerID', sql.Int, customerId)
+        .input('StaffID', sql.Int, staffId)
+        .input('DiscountAmount', sql.Decimal(10,2), discountAmount)
+        .input('TaxRate', sql.Decimal(5,4), taxRate)
+        .input('CreatedByUserID', sql.Int, createdByUserId)
         .query(`
-          INSERT INTO Orders (CustomerID, StaffID, DiscountAmount, TaxRate, TotalAmount, CreatedByUserID)
+          INSERT INTO Orders (CustomerID, StaffID, DiscountAmount, TaxRate, CreatedByUserID)
           OUTPUT INSERTED.OrderID
-          VALUES (@CustomerID, @StaffID, @DiscountAmount, @TaxRate, @TotalAmount, @CreatedByUserID)
+          VALUES (@CustomerID, @StaffID, @DiscountAmount, @TaxRate, @CreatedByUserID)
         `);
 
       const orderId = orderResult.recordset[0].OrderID;
 
-      // Insert order items & deduct inventory
       for (const item of items) {
         await transaction.request()
-          .input('OrderID',   sql.Int,          orderId)
-          .input('ProductID', sql.Int,          item.productId)
-          .input('Quantity',  sql.Int,          item.quantity)
+          .input('OrderID', sql.Int, orderId)
+          .input('ProductID', sql.Int, item.productId)
+          .input('Quantity', sql.Int, item.quantity)
           .input('UnitPrice', sql.Decimal(10,2), item.unitPrice)
           .query(`
             INSERT INTO OrderItems (OrderID, ProductID, Quantity, UnitPrice)
             VALUES (@OrderID, @ProductID, @Quantity, @UnitPrice)
           `);
 
-        // Deduct from inventory
         await transaction.request()
           .input('ProductID', sql.Int, item.productId)
-          .input('Quantity',  sql.Int, item.quantity)
+          .input('Quantity', sql.Int, item.quantity)
           .query(`
             UPDATE Inventory SET
-              Quantity    = Quantity - @Quantity,
+              Quantity = Quantity - @Quantity,
               LastUpdated = GETDATE()
             WHERE ProductID = @ProductID
           `);
 
-        // Log inventory transaction
+        const typeResult = await transaction.request()
+          .query(`SELECT TypeID FROM TransactionTypes WHERE TypeName = 'Sale'`);
+        const typeId = typeResult.recordset[0]?.TypeID;
+
         await transaction.request()
-          .input('ProductID',       sql.Int,     item.productId)
-          .input('Quantity',        sql.Int,     item.quantity)
-          .input('ReferenceID',     sql.Int,     orderId)
-          .input('CreatedByUserID', sql.Int,     createdByUserId)
+          .input('ProductID', sql.Int, item.productId)
+          .input('Quantity', sql.Int, item.quantity)
+          .input('ReferenceID', sql.Int, orderId)
+          .input('CreatedByUserID', sql.Int, createdByUserId)
+          .input('TypeID', sql.Int, typeId)
           .query(`
-            INSERT INTO InventoryTransactions (ProductID, WarehouseID, Quantity, TransactionType, ReferenceID, CreatedByUserID)
-            SELECT @ProductID, WarehouseID, @Quantity, 'Sale', @ReferenceID, @CreatedByUserID
+            INSERT INTO InventoryTransactions (ProductID, WarehouseID, Quantity, TypeID, ReferenceID, CreatedByUserID)
+            SELECT @ProductID, WarehouseID, @Quantity, @TypeID, @ReferenceID, @CreatedByUserID
             FROM Inventory WHERE ProductID = @ProductID
           `);
       }
@@ -115,17 +138,24 @@ const Order = {
     }
   },
 
-  async updateStatus(id, status) {
+  async updateStatus(id, statusName) {
     const pool = await connectDB();
-    const result = await pool.request()
-      .input('OrderID', sql.Int,     id)
-      .input('Status',  sql.VarChar, status)
+    const statusResult = await pool.request()
+      .input('StatusName', sql.VarChar, statusName)
+      .query(`SELECT StatusID FROM OrderStatuses WHERE StatusName = @StatusName`);
+    
+    const statusId = statusResult.recordset[0]?.StatusID;
+    if (!statusId) throw new Error(`Invalid status: ${statusName}`);
+
+    await pool.request()
+      .input('OrderID', sql.Int, id)
+      .input('OrderStatusID', sql.Int, statusId)
       .query(`
-        UPDATE Orders SET Status = @Status
-        OUTPUT INSERTED.*
+        UPDATE Orders SET OrderStatusID = @OrderStatusID
         WHERE OrderID = @OrderID
       `);
-    return result.recordset[0];
+    
+    return this.findById(id);
   },
 };
 

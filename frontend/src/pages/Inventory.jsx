@@ -36,19 +36,14 @@ export default function Inventory() {
   const fetchInventory = async () => {
     try {
       const response = await inventoryService.getAll();
-      console.log('Inventory API response:', response);
-      
       let inventoryArray = [];
       if (response && typeof response === 'object') {
         if (Array.isArray(response)) {
           inventoryArray = response;
         } else if (response.data && Array.isArray(response.data)) {
           inventoryArray = response.data;
-        } else if (response.recordset && Array.isArray(response.recordset)) {
-          inventoryArray = response.recordset;
         }
       }
-      
       setInventory(inventoryArray);
     } catch (error) {
       console.error('Failed to fetch inventory:', error);
@@ -84,12 +79,11 @@ export default function Inventory() {
         productId: selectedItem.ProductID,
         warehouseId: selectedItem.WarehouseID,
         quantity: adjustQty,
-        type: 'ADJUSTMENT'
+        type: 'Adjustment'
       });
       setShowAdjust(false);
       setAdjustQty(0);
       fetchInventory();
-      alert('Stock adjusted successfully!');
     } catch (error) {
       console.error('Adjustment failed:', error);
       alert('Failed to adjust inventory: ' + (error.response?.data?.message || error.message));
@@ -101,21 +95,20 @@ export default function Inventory() {
       await inventoryService.adjust({
         productId: transferData.productId,
         warehouseId: transferData.fromWarehouseId,
-        quantity: -transferData.quantity,
-        type: 'TRANSFER'
+        quantity: transferData.quantity,
+        type: 'Transfer'
       });
       
       await inventoryService.adjust({
         productId: transferData.productId,
         warehouseId: transferData.toWarehouseId,
         quantity: transferData.quantity,
-        type: 'TRANSFER'
+        type: 'Transfer'
       });
       
       setShowTransfer(false);
       setTransferData({ fromWarehouseId: '', toWarehouseId: '', productId: '', quantity: 0 });
       fetchInventory();
-      alert('Stock transferred successfully!');
     } catch (error) {
       console.error('Transfer failed:', error);
       alert('Failed to transfer stock: ' + (error.response?.data?.message || error.message));
@@ -134,7 +127,6 @@ export default function Inventory() {
       setShowAddStock(false);
       setAddStockData({ productId: '', warehouseId: '', quantity: 0 });
       fetchInventory();
-      alert('Stock added successfully!');
     } catch (error) {
       console.error('Add stock failed:', error);
       alert('Failed to add stock: ' + (error.response?.data?.message || error.message));
@@ -173,35 +165,35 @@ export default function Inventory() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Stock Levels</CardTitle>
+          <CardTitle className="text-gray-900 dark:text-white">Stock Levels</CardTitle>
         </CardHeader>
         <CardContent>
           {loading ? (
-            <div className="text-center py-8">Loading...</div>
+            <div className="text-center py-8 text-gray-500 dark:text-gray-400">Loading...</div>
           ) : inventory.length === 0 ? (
-            <div className="text-center py-8 text-gray-500">No inventory items found</div>
+            <div className="text-center py-8 text-gray-500 dark:text-gray-400">No inventory items found</div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="bg-gray-50 dark:bg-gray-900">
+                <thead className="bg-gray-50 dark:bg-gray-800">
                   <tr>
-                    <th className="px-4 py-3 text-left">Product</th>
-                    <th className="px-4 py-3 text-left">SKU</th>
-                    <th className="px-4 py-3 text-left">Warehouse</th>
-                    <th className="px-4 py-3 text-right">Quantity</th>
-                    <th className="px-4 py-3 text-right">Reorder Level</th>
-                    <th className="px-4 py-3 text-center">Status</th>
-                    <th className="px-4 py-3 text-center">Action</th>
+                    <th className="px-4 py-3 text-left text-gray-600 dark:text-gray-400">Product</th>
+                    <th className="px-4 py-3 text-left text-gray-600 dark:text-gray-400">SKU</th>
+                    <th className="px-4 py-3 text-left text-gray-600 dark:text-gray-400">Warehouse</th>
+                    <th className="px-4 py-3 text-right text-gray-600 dark:text-gray-400">Quantity</th>
+                    <th className="px-4 py-3 text-right text-gray-600 dark:text-gray-400">Reorder Level</th>
+                    <th className="px-4 py-3 text-center text-gray-600 dark:text-gray-400">Status</th>
+                    <th className="px-4 py-3 text-center text-gray-600 dark:text-gray-400">Action</th>
                   </tr>
                 </thead>
                 <tbody>
                   {inventory.map((item) => (
-                    <tr key={item.InventoryID} className="border-t border-gray-200 dark:border-gray-800">
-                      <td className="px-4 py-3 font-medium">{item.ProductName}</td>
-                      <td className="px-4 py-3 font-mono text-xs">{item.SKU}</td>
-                      <td className="px-4 py-3">{item.WarehouseName}</td>
-                      <td className="px-4 py-3 text-right font-mono">{item.Quantity}</td>
-                      <td className="px-4 py-3 text-right">{item.ReorderLevel}</td>
+                    <tr key={item.InventoryID} className="border-t border-gray-200 dark:border-gray-700">
+                      <td className="px-4 py-3 font-medium text-gray-900 dark:text-white">{item.ProductName}</td>
+                      <td className="px-4 py-3 font-mono text-xs text-gray-500 dark:text-gray-400">{item.SKU}</td>
+                      <td className="px-4 py-3 text-gray-700 dark:text-gray-300">{item.WarehouseName}</td>
+                      <td className="px-4 py-3 text-right font-mono font-medium text-gray-900 dark:text-white">{item.Quantity}</td>
+                      <td className="px-4 py-3 text-right text-gray-600 dark:text-gray-400">{item.ReorderLevel}</td>
                       <td className="px-4 py-3 text-center">
                         {item.Quantity <= item.ReorderLevel ? (
                           <span className="px-2 py-1 rounded-full text-xs bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300">Low Stock</span>
@@ -223,15 +215,16 @@ export default function Inventory() {
         </CardContent>
       </Card>
 
+      {/* Adjust Modal */}
       {showAdjust && selectedItem && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-white dark:bg-gray-900 rounded-lg p-6 w-full max-w-md">
             <div className="flex justify-between items-center mb-4">
-              <h2 className="text-xl font-bold">Adjust Stock</h2>
+              <h2 className="text-xl font-bold text-gray-900 dark:text-white">Adjust Stock</h2>
               <Button variant="ghost" size="sm" onClick={() => setShowAdjust(false)}>✕</Button>
             </div>
             <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">{selectedItem.ProductName} - {selectedItem.WarehouseName}</p>
-            <p className="text-sm mb-2">Current Quantity: <strong>{selectedItem.Quantity}</strong></p>
+            <p className="text-sm mb-2 text-gray-700 dark:text-gray-300">Current Quantity: <strong className="text-gray-900 dark:text-white">{selectedItem.Quantity}</strong></p>
             <Input
               type="number"
               placeholder="Enter adjustment quantity (positive or negative)"
@@ -247,65 +240,60 @@ export default function Inventory() {
         </div>
       )}
 
+      {/* Transfer Modal */}
       {showTransfer && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-white dark:bg-gray-900 rounded-lg p-6 w-full max-w-md">
             <div className="flex justify-between items-center mb-4">
-              <h2 className="text-xl font-bold">Transfer Stock</h2>
+              <h2 className="text-xl font-bold text-gray-900 dark:text-white">Transfer Stock</h2>
               <Button variant="ghost" size="sm" onClick={() => setShowTransfer(false)}>✕</Button>
             </div>
             
             <div className="space-y-4">
               <div>
-                <label className="text-sm font-medium mb-1 block">Product</label>
+                <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Product</label>
                 <select
-                  className="w-full h-9 rounded-md border border-input bg-transparent px-2.5 py-1 text-sm dark:bg-gray-800 dark:text-gray-100 dark:border-gray-700"
+                  className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm dark:bg-gray-800"
                   value={transferData.productId}
                   onChange={(e) => setTransferData({ ...transferData, productId: e.target.value })}
                 >
-                  <option value="" className="dark:bg-gray-800">Select Product</option>
+                  <option value="">Select Product</option>
                   {products.map(p => (
-                    <option key={p.ProductID} value={p.ProductID} className="dark:bg-gray-800">
-                      {p.ProductName}
-                    </option>
+                    <option key={p.ProductID} value={p.ProductID}>{p.ProductName}</option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="text-sm font-medium mb-1 block">From Warehouse</label>
+                <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">From Warehouse</label>
                 <select
-                  className="w-full h-9 rounded-md border border-input bg-transparent px-2.5 py-1 text-sm dark:bg-gray-800 dark:text-gray-100 dark:border-gray-700"
+                  className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm dark:bg-gray-800"
                   value={transferData.fromWarehouseId}
                   onChange={(e) => setTransferData({ ...transferData, fromWarehouseId: e.target.value })}
                 >
-                  <option value="" className="dark:bg-gray-800">Select Warehouse</option>
+                  <option value="">Select Warehouse</option>
                   {warehouses.map(w => (
-                    <option key={w.WarehouseID} value={w.WarehouseID} className="dark:bg-gray-800">
-                      {w.WarehouseName}
-                    </option>
+                    <option key={w.WarehouseID} value={w.WarehouseID}>{w.WarehouseName}</option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="text-sm font-medium mb-1 block">To Warehouse</label>
+                <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">To Warehouse</label>
                 <select
-                  className="w-full h-9 rounded-md border border-input bg-transparent px-2.5 py-1 text-sm dark:bg-gray-800 dark:text-gray-100 dark:border-gray-700"
+                  className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm dark:bg-gray-800"
                   value={transferData.toWarehouseId}
                   onChange={(e) => setTransferData({ ...transferData, toWarehouseId: e.target.value })}
                 >
-                  <option value="" className="dark:bg-gray-800">Select Warehouse</option>
+                  <option value="">Select Warehouse</option>
                   {warehouses.map(w => (
-                    <option key={w.WarehouseID} value={w.WarehouseID} className="dark:bg-gray-800">
-                      {w.WarehouseName}
-                    </option>
+                    <option key={w.WarehouseID} value={w.WarehouseID}>{w.WarehouseName}</option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="text-sm font-medium mb-1 block">Quantity</label>
+                <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Quantity</label>
                 <Input
                   type="number"
                   placeholder="Enter quantity"
@@ -323,49 +311,46 @@ export default function Inventory() {
         </div>
       )}
 
+      {/* Add Stock Modal */}
       {showAddStock && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-white dark:bg-gray-900 rounded-lg p-6 w-full max-w-md">
             <div className="flex justify-between items-center mb-4">
-              <h2 className="text-xl font-bold">Add Stock</h2>
+              <h2 className="text-xl font-bold text-gray-900 dark:text-white">Add Stock</h2>
               <Button variant="ghost" size="sm" onClick={() => setShowAddStock(false)}>✕</Button>
             </div>
             
             <div className="space-y-4">
               <div>
-                <label className="text-sm font-medium mb-1 block">Product</label>
+                <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Product</label>
                 <select
-                  className="w-full h-9 rounded-md border border-input bg-transparent px-2.5 py-1 text-sm dark:bg-gray-800 dark:text-gray-100 dark:border-gray-700"
+                  className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm dark:bg-gray-800"
                   value={addStockData.productId}
                   onChange={(e) => setAddStockData({ ...addStockData, productId: e.target.value })}
                 >
-                  <option value="" className="dark:bg-gray-800">Select Product</option>
+                  <option value="">Select Product</option>
                   {products.map(p => (
-                    <option key={p.ProductID} value={p.ProductID} className="dark:bg-gray-800">
-                      {p.ProductName}
-                    </option>
+                    <option key={p.ProductID} value={p.ProductID}>{p.ProductName}</option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="text-sm font-medium mb-1 block">Warehouse</label>
+                <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Warehouse</label>
                 <select
-                  className="w-full h-9 rounded-md border border-input bg-transparent px-2.5 py-1 text-sm dark:bg-gray-800 dark:text-gray-100 dark:border-gray-700"
+                  className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm dark:bg-gray-800"
                   value={addStockData.warehouseId}
                   onChange={(e) => setAddStockData({ ...addStockData, warehouseId: e.target.value })}
                 >
-                  <option value="" className="dark:bg-gray-800">Select Warehouse</option>
+                  <option value="">Select Warehouse</option>
                   {warehouses.map(w => (
-                    <option key={w.WarehouseID} value={w.WarehouseID} className="dark:bg-gray-800">
-                      {w.WarehouseName}
-                    </option>
+                    <option key={w.WarehouseID} value={w.WarehouseID}>{w.WarehouseName}</option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="text-sm font-medium mb-1 block">Quantity to Add</label>
+                <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Quantity to Add</label>
                 <Input
                   type="number"
                   placeholder="Enter quantity"

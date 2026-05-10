@@ -12,6 +12,7 @@ const Category = {
     return result.recordset[0];
   },
   async create({ categoryName, description }) {
+    console.log("Data : ",categoryName,description)
     const pool = await connectDB();
     const result = await pool.request()
       .input('CategoryName', sql.VarChar, categoryName)
@@ -117,10 +118,10 @@ const Customer = {
     const result = await pool.request().input('CustomerID', sql.Int, id).query(`SELECT * FROM Customers WHERE CustomerID = @CustomerID`);
     return result.recordset[0];
   },
-  async create({ customerName, phone, email, address }) {
+  async create({ name, phone, email, address }) {
     const pool = await connectDB();
     const result = await pool.request()
-      .input('CustomerName', sql.VarChar, customerName)
+      .input('CustomerName', sql.VarChar, name)
       .input('Phone',        sql.VarChar, phone)
       .input('Email',        sql.VarChar, email)
       .input('Address',      sql.VarChar, address)
@@ -148,138 +149,207 @@ const Inventory = {
   async findAll() {
     const pool = await connectDB();
     const result = await pool.request().query(`
-      SELECT i.*, p.ProductName, p.SKU, w.WarehouseName
+      SELECT i.*, p.ProductName, p.SKU, p.SellingPrice AS Price, w.WarehouseName
       FROM Inventory i
-      JOIN Products   p ON p.ProductID   = i.ProductID
+      JOIN Products p ON p.ProductID = i.ProductID
       JOIN Warehouses w ON w.WarehouseID = i.WarehouseID
     `);
     return result.recordset;
   },
+
   async findLowStock() {
     const pool = await connectDB();
     const result = await pool.request().query(`
-      SELECT i.*, p.ProductName, p.SKU, w.WarehouseName
+      SELECT i.*, p.ProductName, p.SKU, p.SellingPrice AS Price, w.WarehouseName
       FROM Inventory i
-      JOIN Products   p ON p.ProductID   = i.ProductID
+      JOIN Products p ON p.ProductID = i.ProductID
       JOIN Warehouses w ON w.WarehouseID = i.WarehouseID
       WHERE i.Quantity <= i.ReorderLevel
     `);
     return result.recordset;
   },
+
+  async getStockLevel(productId, warehouseId) {
+    const pool = await connectDB();
+    const result = await pool.request()
+      .input('ProductID', sql.Int, productId)
+      .input('WarehouseID', sql.Int, warehouseId)
+      .query(`SELECT Quantity FROM Inventory WHERE ProductID = @ProductID AND WarehouseID = @WarehouseID`);
+    return result.recordset[0]?.Quantity || 0;
+  },
+
   async adjust({ productId, warehouseId, quantity, type, referenceId, createdByUserId }) {
-  const pool = await connectDB();
-  const transaction = new sql.Transaction(pool);
-  await transaction.begin();
-  try {
-    // Check if inventory record exists
-    const checkResult = await transaction.request()
-      .input('ProductID', sql.Int, productId)
-      .input('WarehouseID', sql.Int, warehouseId)
-      .query(`SELECT * FROM Inventory WHERE ProductID = @ProductID AND WarehouseID = @WarehouseID`);
+    const pool = await connectDB();
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin();
     
-    if (checkResult.recordset.length === 0) {
-      // Create new inventory record if doesn't exist
+    try {
+      const typeResult = await transaction.request()
+        .input('TypeName', sql.VarChar, type)
+        .query(`SELECT TypeID, IsAddition FROM TransactionTypes WHERE TypeName = @TypeName`);
+      
+      const typeInfo = typeResult.recordset[0];
+      if (!typeInfo) throw new Error(`Invalid transaction type: ${type}`);
+      
+      const adjustmentQty = typeInfo.IsAddition ? Math.abs(quantity) : -Math.abs(quantity);
+
+      const checkResult = await transaction.request()
+        .input('ProductID', sql.Int, productId)
+        .input('WarehouseID', sql.Int, warehouseId)
+        .query(`SELECT * FROM Inventory WHERE ProductID = @ProductID AND WarehouseID = @WarehouseID`);
+      
+      if (checkResult.recordset.length === 0) {
+        await transaction.request()
+          .input('ProductID', sql.Int, productId)
+          .input('WarehouseID', sql.Int, warehouseId)
+          .input('Quantity', sql.Int, adjustmentQty > 0 ? adjustmentQty : 0)
+          .input('ReorderLevel', sql.Int, 5)
+          .query(`
+            INSERT INTO Inventory (ProductID, WarehouseID, Quantity, ReorderLevel)
+            VALUES (@ProductID, @WarehouseID, @Quantity, @ReorderLevel)
+          `);
+      } else {
+        await transaction.request()
+          .input('ProductID', sql.Int, productId)
+          .input('WarehouseID', sql.Int, warehouseId)
+          .input('Quantity', sql.Int, adjustmentQty)
+          .query(`
+            UPDATE Inventory SET Quantity = Quantity + @Quantity, LastUpdated = GETDATE()
+            WHERE ProductID = @ProductID AND WarehouseID = @WarehouseID
+          `);
+      }
+
       await transaction.request()
         .input('ProductID', sql.Int, productId)
         .input('WarehouseID', sql.Int, warehouseId)
-        .input('Quantity', sql.Int, quantity > 0 ? quantity : 0)
-        .input('ReorderLevel', sql.Int, 5)
+        .input('Quantity', sql.Int, Math.abs(quantity))
+        .input('TypeID', sql.Int, typeInfo.TypeID)
+        .input('ReferenceID', sql.Int, referenceId)
+        .input('CreatedByUserID', sql.Int, createdByUserId)
         .query(`
-          INSERT INTO Inventory (ProductID, WarehouseID, Quantity, ReorderLevel)
-          VALUES (@ProductID, @WarehouseID, @Quantity, @ReorderLevel)
+          INSERT INTO InventoryTransactions (ProductID, WarehouseID, Quantity, TypeID, ReferenceID, CreatedByUserID)
+          VALUES (@ProductID, @WarehouseID, @Quantity, @TypeID, @ReferenceID, @CreatedByUserID)
         `);
-    } else {
-      // Update existing inventory
-      await transaction.request()
-        .input('ProductID', sql.Int, productId)
-        .input('WarehouseID', sql.Int, warehouseId)
-        .input('Quantity', sql.Int, quantity)
-        .query(`
-          UPDATE Inventory SET Quantity = Quantity + @Quantity, LastUpdated = GETDATE()
-          WHERE ProductID = @ProductID AND WarehouseID = @WarehouseID
-        `);
+
+      await transaction.commit();
+    } catch (err) {
+      await transaction.rollback();
+      throw err;
     }
-
-    await transaction.request()
-      .input('ProductID', sql.Int, productId)
-      .input('WarehouseID', sql.Int, warehouseId)
-      .input('Quantity', sql.Int, quantity)
-      .input('TransactionType', sql.VarChar, type)
-      .input('ReferenceID', sql.Int, referenceId)
-      .input('CreatedByUserID', sql.Int, createdByUserId)
-      .query(`
-        INSERT INTO InventoryTransactions (ProductID, WarehouseID, Quantity, TransactionType, ReferenceID, CreatedByUserID)
-        VALUES (@ProductID, @WarehouseID, @Quantity, @TransactionType, @ReferenceID, @CreatedByUserID)
-      `);
-
-    await transaction.commit();
-  } catch (err) {
-    await transaction.rollback();
-    throw err;
-  }
-},
+  },
 };
 
 const Payment = {
+  async findAll() {
+    const pool = await connectDB();
+    const result = await pool.request().query(`
+      SELECT p.*, ps.StatusName AS Status
+      FROM Payments p
+      LEFT JOIN PaymentStatuses ps ON ps.StatusID = p.PaymentStatusID
+    `);
+    return result.recordset;
+  },
+  
   async findByOrder(orderId) {
     const pool = await connectDB();
     const result = await pool.request()
       .input('OrderID', sql.Int, orderId)
-      .query(`SELECT * FROM Payments WHERE OrderID = @OrderID`);
+      .query(`
+        SELECT p.*, ps.StatusName AS Status
+        FROM Payments p
+        LEFT JOIN PaymentStatuses ps ON ps.StatusID = p.PaymentStatusID
+        WHERE p.OrderID = @OrderID
+      `);
     return result.recordset;
   },
+
+  
+
   async create({ orderId, paymentMethod, amount, status = 'Pending' }) {
     const pool = await connectDB();
+    const statusResult = await pool.request()
+      .input('StatusName', sql.VarChar, status)
+      .query(`SELECT StatusID FROM PaymentStatuses WHERE StatusName = @StatusName`);
+    
+    const statusId = statusResult.recordset[0]?.StatusID;
+    if (!statusId) throw new Error(`Invalid payment status: ${status}`);
+
     const result = await pool.request()
-      .input('OrderID',       sql.Int,          orderId)
-      .input('PaymentMethod', sql.VarChar,      paymentMethod)
-      .input('Amount',        sql.Decimal(10,2), amount)
-      .input('Status',        sql.VarChar,      status)
-      .query(`INSERT INTO Payments (OrderID, PaymentMethod, Amount, Status) OUTPUT INSERTED.* VALUES (@OrderID, @PaymentMethod, @Amount, @Status)`);
+      .input('OrderID', sql.Int, orderId)
+      .input('PaymentMethod', sql.VarChar, paymentMethod)
+      .input('Amount', sql.Decimal(10,2), amount)
+      .input('PaymentStatusID', sql.Int, statusId)
+      .query(`
+        INSERT INTO Payments (OrderID, PaymentMethod, Amount, PaymentStatusID)
+        OUTPUT INSERTED.*
+        VALUES (@OrderID, @PaymentMethod, @Amount, @PaymentStatusID)
+      `);
     return result.recordset[0];
   },
-  async updateStatus(id, status) {
+
+  async updateStatus(id, statusName) {
     const pool = await connectDB();
+    const statusResult = await pool.request()
+      .input('StatusName', sql.VarChar, statusName)
+      .query(`SELECT StatusID FROM PaymentStatuses WHERE StatusName = @StatusName`);
+    
+    const statusId = statusResult.recordset[0]?.StatusID;
+    if (!statusId) throw new Error(`Invalid payment status: ${statusName}`);
+
     const result = await pool.request()
-      .input('PaymentID', sql.Int,     id)
-      .input('Status',    sql.VarChar, status)
-      .query(`UPDATE Payments SET Status = @Status OUTPUT INSERTED.* WHERE PaymentID = @PaymentID`);
+      .input('PaymentID', sql.Int, id)
+      .input('PaymentStatusID', sql.Int, statusId)
+      .query(`
+        UPDATE Payments SET PaymentStatusID = @PaymentStatusID
+        OUTPUT INSERTED.*
+        WHERE PaymentID = @PaymentID
+      `);
     return result.recordset[0];
   },
 };
 
 const Return = {
-  async create({ orderItemId, quantity, reason, refundAmount }) {
+  async create({ orderItemId, quantity, reason }) {
     const pool = await connectDB();
-    await pool.request()
+    
+    const result = await pool.request()
       .input('OrderItemID', sql.Int, orderItemId)
       .input('Quantity', sql.Int, quantity)
       .input('Reason', sql.VarChar, reason)
-      .input('RefundAmount', sql.Decimal(10,2), refundAmount)
-      .query(`INSERT INTO Returns (OrderItemID, Quantity, Reason, RefundAmount) VALUES (@OrderItemID, @Quantity, @Reason, @RefundAmount)`);
+      .query(`
+        INSERT INTO Returns (OrderItemID, Quantity, Reason)
+        VALUES (@OrderItemID, @Quantity, @Reason);
+        
+        SELECT SCOPE_IDENTITY() AS ReturnID;
+      `);
     
-    const idResult = await pool.request().query(`SELECT SCOPE_IDENTITY() AS ReturnID`);
-    const returnId = idResult.recordset[0].ReturnID;
+    const returnId = result.recordset[0].ReturnID;
     
-    const returnResult = await pool.request()
+    const viewResult = await pool.request()
       .input('ReturnID', sql.Int, returnId)
       .query(`
-        SELECT r.*, oi.ProductID, oi.OrderID, p.ProductName
+        SELECT r.ReturnID, r.OrderItemID, r.ReturnDate, r.Quantity, r.Reason, 
+               v.RefundAmount, oi.OrderID, oi.ProductID, p.ProductName
         FROM Returns r
         JOIN OrderItems oi ON oi.OrderItemID = r.OrderItemID
         JOIN Products p ON p.ProductID = oi.ProductID
+        LEFT JOIN vw_Returns v ON v.ReturnID = r.ReturnID
         WHERE r.ReturnID = @ReturnID
       `);
     
-    return returnResult.recordset[0];
+    return viewResult.recordset[0];
   },
+
   async findAll() {
     const pool = await connectDB();
     const result = await pool.request().query(`
-      SELECT r.*, oi.ProductID, oi.OrderID, p.ProductName
+      SELECT r.ReturnID, r.OrderItemID, r.ReturnDate, r.Quantity, r.Reason, 
+             v.RefundAmount, oi.OrderID, oi.ProductID, p.ProductName
       FROM Returns r
       JOIN OrderItems oi ON oi.OrderItemID = r.OrderItemID
       JOIN Products p ON p.ProductID = oi.ProductID
+      LEFT JOIN vw_Returns v ON v.ReturnID = r.ReturnID
+      ORDER BY r.ReturnDate
     `);
     return result.recordset;
   },

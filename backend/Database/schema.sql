@@ -1,3 +1,7 @@
+Create Database normalizedIMS
+GO
+use normalizedIMS
+GO
 -- Table: Categories
 CREATE TABLE Categories (
     CategoryID INT IDENTITY(1,1) PRIMARY KEY,
@@ -22,26 +26,35 @@ CREATE TABLE Warehouses (
     Location VARCHAR(200)
 );
 
+-- Table: Roles
+CREATE TABLE Roles (
+    RoleID INT IDENTITY(1,1) PRIMARY KEY,
+    RoleName VARCHAR(50) NOT NULL UNIQUE,
+    Description VARCHAR(255)
+);
+
 -- Table: Users
 CREATE TABLE Users (
     UserID INT IDENTITY(1,1) PRIMARY KEY,
     Username VARCHAR(100) NOT NULL UNIQUE,
     Email VARCHAR(100) NOT NULL UNIQUE,
     PasswordHash VARCHAR(255) NOT NULL,
-    Role VARCHAR(50) NOT NULL DEFAULT 'Staff',
+    RoleID INT NOT NULL,
     IsActive BIT DEFAULT 1,
-    CreatedAt DATETIME DEFAULT GETDATE()
+    CreatedAt DATETIME DEFAULT GETDATE(),
+    FOREIGN KEY (RoleID) REFERENCES Roles(RoleID)
 );
 
 -- Table: Staff
 CREATE TABLE Staff (
     StaffID INT IDENTITY(1,1) PRIMARY KEY,
     StaffName VARCHAR(100),
-    Role VARCHAR(50),
+    RoleID INT NULL,
     Phone VARCHAR(20),
     Email VARCHAR(100),
     HireDate DATE,
     UserID INT NULL UNIQUE,
+    FOREIGN KEY (RoleID) REFERENCES Roles(RoleID),
     FOREIGN KEY (UserID) REFERENCES Users(UserID) ON DELETE SET NULL
 );
 
@@ -83,19 +96,28 @@ CREATE TABLE Customers (
     CreatedAt DATETIME DEFAULT GETDATE()
 );
 
+-- Table: OrderStatuses
+CREATE TABLE OrderStatuses (
+    StatusID INT IDENTITY(1,1) PRIMARY KEY,
+    StatusName VARCHAR(20) NOT NULL UNIQUE,
+    SortOrder INT DEFAULT 0,
+    Description VARCHAR(100)
+);
+
+
 -- Table: Orders
 CREATE TABLE Orders (
     OrderID INT IDENTITY(1,1) PRIMARY KEY,
     CustomerID INT,
     StaffID INT,
     OrderDate DATETIME DEFAULT GETDATE(),
-    Status VARCHAR(20) DEFAULT 'Pending' CHECK (Status IN ('Pending', 'Confirmed', 'Shipped', 'Delivered', 'Cancelled', 'Returned')),
+    OrderStatusID INT NOT NULL DEFAULT 1,
     DiscountAmount DECIMAL(10,2) DEFAULT 0.00 CHECK (DiscountAmount >= 0),
     TaxRate DECIMAL(5,4) DEFAULT 0.0000 CHECK (TaxRate BETWEEN 0 AND 1),
-    TotalAmount DECIMAL(10,2),
     CreatedByUserID INT NULL,
     FOREIGN KEY (CustomerID) REFERENCES Customers(CustomerID),
     FOREIGN KEY (StaffID) REFERENCES Staff(StaffID),
+    FOREIGN KEY (OrderStatusID) REFERENCES OrderStatuses(StatusID),
     FOREIGN KEY (CreatedByUserID) REFERENCES Users(UserID)
 );
 
@@ -111,6 +133,12 @@ CREATE TABLE OrderItems (
     FOREIGN KEY (ProductID) REFERENCES Products(ProductID)
 );
 
+-- Table: PaymentStatuses
+CREATE TABLE PaymentStatuses (
+    StatusID INT IDENTITY(1,1) PRIMARY KEY,
+    StatusName VARCHAR(20) NOT NULL UNIQUE
+);
+
 -- Table: Payments
 CREATE TABLE Payments (
     PaymentID INT IDENTITY(1,1) PRIMARY KEY,
@@ -118,8 +146,9 @@ CREATE TABLE Payments (
     PaymentDate DATETIME DEFAULT GETDATE(),
     PaymentMethod VARCHAR(50),
     Amount DECIMAL(10,2),
-    Status VARCHAR(20) CHECK (Status IN ('Pending', 'Completed', 'Failed', 'Refunded')),
-    FOREIGN KEY (OrderID) REFERENCES Orders(OrderID)
+    PaymentStatusID INT NOT NULL DEFAULT 1,
+    FOREIGN KEY (OrderID) REFERENCES Orders(OrderID),
+    FOREIGN KEY (PaymentStatusID) REFERENCES PaymentStatuses(StatusID)
 );
 
 -- Table: Returns
@@ -129,8 +158,15 @@ CREATE TABLE Returns (
     ReturnDate DATETIME DEFAULT GETDATE(),
     Quantity INT,
     Reason VARCHAR(255),
-    RefundAmount DECIMAL(10,2),
     FOREIGN KEY (OrderItemID) REFERENCES OrderItems(OrderItemID)
+);
+
+-- Table: TransactionTypes
+CREATE TABLE TransactionTypes (
+    TypeID INT IDENTITY(1,1) PRIMARY KEY,
+    TypeName VARCHAR(20) NOT NULL UNIQUE,
+    IsAddition BIT NOT NULL,
+    Description VARCHAR(100)
 );
 
 -- Table: InventoryTransactions
@@ -139,12 +175,13 @@ CREATE TABLE InventoryTransactions (
     ProductID INT,
     WarehouseID INT,
     Quantity INT NOT NULL,
-    TransactionType VARCHAR(20) CHECK (TransactionType IN ('Purchase', 'Sale', 'Return', 'Adjustment', 'Transfer')),
+    TypeID INT NOT NULL,
     ReferenceID INT,
     TransactionDate DATETIME DEFAULT GETDATE(),
     CreatedByUserID INT NULL,
     FOREIGN KEY (ProductID) REFERENCES Products(ProductID),
     FOREIGN KEY (WarehouseID) REFERENCES Warehouses(WarehouseID),
+    FOREIGN KEY (TypeID) REFERENCES TransactionTypes(TypeID),
     FOREIGN KEY (CreatedByUserID) REFERENCES Users(UserID)
 );
 
@@ -162,13 +199,14 @@ BEGIN
     FROM Inventory inv
     JOIN OrderItems oi ON oi.ProductID = inv.ProductID
     JOIN inserted i ON i.OrderItemID = oi.OrderItemID;
+
     INSERT INTO InventoryTransactions
-        (ProductID, WarehouseID, Quantity, TransactionType, ReferenceID, CreatedByUserID)
+        (ProductID, WarehouseID, Quantity, TypeID, ReferenceID, CreatedByUserID)
     SELECT
         oi.ProductID,
         inv.WarehouseID,
         i.Quantity,
-        'Return',
+        (SELECT TypeID FROM TransactionTypes WHERE TypeName = 'Return'),
         i.ReturnID,
         NULL
     FROM inserted i
@@ -177,8 +215,38 @@ BEGIN
 END;
 GO
 
+CREATE VIEW vw_OrderTotals AS
+SELECT
+    o.OrderID,
+    o.CustomerID,
+    o.StaffID,
+    o.OrderDate,
+    os.StatusName AS OrderStatus,
+    SUM(oi.Quantity * oi.UnitPrice) AS SubtotalAmount,
+    o.DiscountAmount,
+    o.TaxRate,
+    ROUND(
+        (SUM(oi.Quantity * oi.UnitPrice) - ISNULL(o.DiscountAmount, 0))
+        * (1 + ISNULL(o.TaxRate, 0)), 2) AS TotalAmount
+FROM Orders o
+JOIN OrderItems oi ON oi.OrderID = o.OrderID
+JOIN OrderStatuses os ON os.StatusID = o.OrderStatusID
+GROUP BY o.OrderID, o.CustomerID, o.StaffID, o.OrderDate,
+         os.StatusName, o.DiscountAmount, o.TaxRate;
+
+CREATE VIEW vw_Returns AS
+SELECT
+    r.ReturnID,
+    r.OrderItemID,
+    r.ReturnDate,
+    r.Quantity,
+    r.Reason,
+    ROUND(r.Quantity * oi.UnitPrice, 2) AS RefundAmount
+FROM Returns r
+JOIN OrderItems oi ON oi.OrderItemID = r.OrderItemID;
+
 CREATE INDEX IX_Orders_CustomerID ON Orders(CustomerID);
-CREATE INDEX IX_Orders_Status ON Orders(Status);
+CREATE INDEX IX_Orders_Status ON Orders(OrderStatusID);
 CREATE INDEX IX_Orders_OrderDate ON Orders(OrderDate);
 CREATE INDEX IX_OrderItems_OrderID ON OrderItems(OrderID);
 CREATE INDEX IX_OrderItems_ProductID ON OrderItems(ProductID);

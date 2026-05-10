@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { register, login }              from '../controllers/authController.js';
-import { getUsers, getUserById, updateUser, deleteUser, changePassword } from '../controllers/userController.js';
+import { getUsers, getUserById, updateUser, deleteUser, changePassword, changePasswordForUser } from '../controllers/userController.js';
 import { getOrders, getOrderById, createOrder, updateOrderStatus }       from '../controllers/orderController.js';
 import {
   getProducts, getProductById, createProduct, updateProduct, deleteProduct,
@@ -9,7 +9,7 @@ import {
   getWarehouses, getWarehouseById, createWarehouse, updateWarehouse, deleteWarehouse,
   getCustomers, getCustomerById, createCustomer, updateCustomer, deleteCustomer,
   getInventory, getLowStock, adjustInventory,
-  getPaymentsByOrder, createPayment, updatePaymentStatus,
+  getPaymentsByOrder, createPayment, updatePaymentStatus, getPayments,
   getReturns, createReturn,
 } from '../controllers/index.js';
 import { authenticate, authorize } from '../middleware/auth.js';
@@ -26,7 +26,7 @@ router.get   ('/users/:id',          authenticate, authorize('Admin'), getUserBy
 router.put   ('/users/:id',          authenticate, authorize('Admin'), updateUser);
 router.delete('/users/:id',          authenticate, authorize('Admin'), deleteUser);
 router.put   ('/users/me/password',  authenticate, changePassword);
-
+router.put('/users/:id/password', authenticate, authorize('Admin'), changePasswordForUser);
 // ── CATEGORIES ────────────────────────────────────────────
 router.get   ('/categories',     authenticate, getCategories);
 router.get   ('/categories/:id', authenticate, getCategoryById);
@@ -78,6 +78,7 @@ router.patch('/orders/:id/status', authenticate, updateOrderStatus);
 router.get('/orders/:orderId/payments', authenticate, getPaymentsByOrder);
 router.post('/payments',                authenticate, createPayment);
 router.put ('/payments/:id/status',     authenticate, authorize('Admin', 'Manager'), updatePaymentStatus);
+router.get('/payments', authenticate, getPayments); 
 
 // ── RETURNS ───────────────────────────────────────────────
 router.get ('/returns', authenticate, getReturns);

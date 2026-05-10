@@ -3,7 +3,6 @@ import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import { connectDB, sql } from '../config/db.js';
 
-// POST /api/auth/register
 export const register = async (req, res) => {
   try {
     const { username, email, password, role } = req.body;
@@ -20,24 +19,25 @@ export const register = async (req, res) => {
 
     const allowedRoles = ['Admin', 'Manager', 'Staff'];
     const assignedRole = role && allowedRoles.includes(role) ? role : 'Staff';
+    
+    const roleId = await User.getRoleId(assignedRole);
+    if (!roleId) return res.status(400).json({ message: 'Invalid role' });
 
     const existing = await User.findByEmail(cleanEmail);
-    if (existing)
-      return res.status(409).json({ message: 'Email already in use' });
+    if (existing) return res.status(409).json({ message: 'Email already in use' });
 
     const passwordHash = await bcrypt.hash(password, 10);
-    const user = await User.create({ username: cleanUsername, email: cleanEmail, passwordHash, role: assignedRole });
+    const user = await User.create({ username: cleanUsername, email: cleanEmail, passwordHash, roleId });
 
-    // Create Staff record for the new user
     const pool = await connectDB();
     await pool.request()
       .input('StaffName', sql.VarChar, cleanUsername)
-      .input('Role', sql.VarChar, assignedRole)
+      .input('RoleID', sql.Int, roleId)
       .input('Email', sql.VarChar, cleanEmail)
       .input('UserID', sql.Int, user.UserID)
       .query(`
-        INSERT INTO Staff (StaffName, Role, Email, UserID, HireDate)
-        VALUES (@StaffName, @Role, @Email, @UserID, GETDATE())
+        INSERT INTO Staff (StaffName, RoleID, Email, UserID, HireDate)
+        VALUES (@StaffName, @RoleID, @Email, @UserID, GETDATE())
       `);
 
     res.status(201).json({ message: 'User registered', user });
@@ -46,60 +46,52 @@ export const register = async (req, res) => {
   }
 };
 
-// POST /api/auth/login
 export const login = async (req, res) => {
   try {
     const { username, password } = req.body;
-
-    if (!username || !password)
-      return res.status(400).json({ message: 'Username and password are required' });
+    console.log('1. Login attempt for:', username);
 
     const user = await User.findByUsername(username.trim());
-    if (!user)
-      return res.status(401).json({ message: 'Invalid credentials' });
+    console.log('2. User found:', user ? 'Yes' : 'No');
+    console.log('3. User data:', user);
+
+    if (!user) return res.status(401).json({ message: 'Invalid credentials' });
 
     const valid = await bcrypt.compare(password, user.PasswordHash);
-    if (!valid)
-      return res.status(401).json({ message: 'Invalid credentials' });
+    console.log('4. Password valid:', valid);
 
-    if (!user.IsActive)
-      return res.status(403).json({ message: 'Account is deactivated' });
+    if (!valid) return res.status(401).json({ message: 'Invalid credentials' });
+
+    if (!user.IsActive) return res.status(403).json({ message: 'Account is deactivated' });
 
     const token = jwt.sign(
-      { userId: user.UserID, username: user.Username, role: user.Role },
+      { userId: user.UserID, username: user.Username, role: user.RoleName },
       process.env.JWT_SECRET,
       { expiresIn: '8h' }
     );
 
-    // NEW: log successful login timestamp (fire-and-forget, doesn't block response)
-    User.updateLastLogin(user.UserID).catch(() => {});
-
-    res.json({ token, user: { id: user.UserID, username: user.Username, email: user.Email, role: user.Role } });
+    console.log('5. Login successful for:', username);
+    res.json({ token, user: { id: user.UserID, username: user.Username, email: user.Email, role: user.RoleName } });
   } catch (err) {
+    console.error('Login error:', err);
     res.status(500).json({ message: err.message });
   }
 };
 
-// NEW: POST /api/auth/logout
-// Client should delete the token — this endpoint exists for audit logging
 export const logout = async (req, res) => {
   try {
     const authHeader = req.headers['authorization'];
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.split(' ')[1];
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      // log the logout event without blocking
       User.updateLastLogin(decoded.userId).catch(() => {});
     }
     res.json({ message: 'Logged out successfully' });
   } catch {
-    // even if token is already expired, logout should succeed
     res.json({ message: 'Logged out successfully' });
   }
 };
 
-// NEW: GET /api/auth/me
-// Returns the currently authenticated user's profile from the token
 export const me = async (req, res) => {
   try {
     const authHeader = req.headers['authorization'];
@@ -110,14 +102,13 @@ export const me = async (req, res) => {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
     const user = await User.findById(decoded.userId);
-    if (!user)
-      return res.status(404).json({ message: 'User not found' });
+    if (!user) return res.status(404).json({ message: 'User not found' });
 
-    if (!user.IsActive)
-      return res.status(403).json({ message: 'Account is deactivated' });
+    if (!user.IsActive) return res.status(403).json({ message: 'Account is deactivated' });
 
-    res.json({ id: user.UserID, username: user.Username, email: user.Email, role: user.Role });
+    res.json({ id: user.UserID, username: user.Username, email: user.Email, role: user.RoleName });
   } catch (err) {
     res.status(401).json({ message: 'Invalid or expired token' });
   }
 };
+
